@@ -151,6 +151,15 @@ or publishable), the tool sends one HEAD request per table to see whether an
 anonymous visitor sees rows. A HEAD request has no response body, so no row is
 downloaded.
 
+Without a database connection the tool does not know which tables exist. `python -m webcare
+tables --repo <web source>` reads files on disk and prints the table names the code asks for
+(`.from("orders")` in supabase-js and Dart, `.table("x")` and `.from_("x")` in supabase-py, and
+`/rest/v1/` paths), each with where it was seen, for you to read and then pass with `--table`. It
+contacts nothing and starts no probe. A name built at run time is counted with its location, not
+guessed; `storage.from("x")` is a bucket and is listed apart; minified bundles (`*.min.*`) are not
+read. A table the code never calls is not on the list, which says nothing about whether visitors
+can read it: with a database connection, `check` asks the catalog, which sees every table.
+
 ### When the machine cannot reach the database
 
 Some machines can only make web connections and cannot reach Postgres at all.

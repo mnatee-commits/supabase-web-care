@@ -2,6 +2,7 @@
 
     check         run every check that the given inputs allow and write a report
     secrets       scan a source tree for credentials
+    tables        list the table names the source code asks for (reads files only)
     probe         ask the Data API what an anonymous visitor can read (HEAD only)
     preflight     show what the connecting database role is able to do
     snapshot-sql  print the read-only statement that takes a catalog snapshot
@@ -24,7 +25,7 @@ from typing import Optional, Sequence
 
 from . import (
     __version__, advisors, anon_probe, api_snapshot, auth_config, backups, baseline, changes, data_api, setup_init, db_health, edge_functions, functions_static, health, inventory, live, logs, pgrls_runner, secret_scan,
-    focus, parity, platform, sarif, snapshot, storage_buckets, table_writes,
+    focus, parity, platform, sarif, snapshot, source_tables, storage_buckets, table_writes,
 )
 from .model import ERROR, NOT_RUN, CheckResult, Refusal, severity_at_least
 from .report import DEFAULT_LANGUAGE, LANGUAGE_ENV, LANGUAGES, Report
@@ -261,6 +262,18 @@ def build_parser() -> argparse.ArgumentParser:
     secrets.add_argument("--show-info", action="store_true", help="also list public keys found (inventory)")
     secrets.set_defaults(handler=cmd_secrets)
 
+    tables = commands.add_parser(
+        "tables",
+        help="list the table names the source code asks the Data API for; reads files only, contacts nothing",
+        description="Reads files on disk and prints the table names found in calls such as "
+                    ".from(\"orders\") and in /rest/v1/ paths, for you to read and pass to "
+                    "`probe` or `check` with --table. Nothing is fetched and no probe is started.",
+    )
+    tables.add_argument("--repo", action="append", default=[], help="source tree to read; repeatable (default: .)")
+    tables.add_argument("--exclude", action="append", default=[], help="glob of paths to skip; repeatable")
+    tables.add_argument("--max-bytes", type=int, default=secret_scan.DEFAULT_MAX_BYTES, help="largest file to read")
+    tables.set_defaults(handler=cmd_tables)
+
     probe = commands.add_parser("probe", help="HEAD-only check of what an anonymous visitor can read")
     probe.add_argument("--target", required=True, help="declared target")
     _add_target_options(probe)
@@ -335,6 +348,12 @@ def cmd_secrets(args: argparse.Namespace) -> int:
     _print_findings(result, args.show_info)
     print(f"{result.status}: {result.evidence}")
     return _exit_code(result, args.fail_on)
+
+
+def cmd_tables(args: argparse.Namespace) -> int:
+    found = source_tables.scan([Path(p) for p in (args.repo or ["."])], args.exclude, args.max_bytes)
+    print(source_tables.render(found))
+    return 0
 
 
 def cmd_probe(args: argparse.Namespace) -> int:
@@ -917,7 +936,8 @@ def _live_checks(
                     _not_run(
                         "anon_probe",
                         "no table to probe: without a database connection the tool cannot list "
-                        "what anon may read; name tables with --table",
+                        "what anon may read; name tables with --table (`webcare tables --repo "
+                        "<source>` lists the names the source code asks for)",
                     )
                 )
                 requested.discard("anon_probe")

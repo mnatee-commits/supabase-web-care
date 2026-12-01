@@ -51,6 +51,7 @@ it has run against a real Supabase project, not only against the test suite.
 | 1.41.0 | The audit role warns when it can read pg_net's queue; TRUNCATE and the other unused privileges of `authenticated` are reported; extensions in public are reported | Tested on Postgres 16 with stand-ins; MAINTAIN needs Postgres 17 |
 | 1.42.0 | pgrls claims about anonymous access are checked against the live catalog; columns an UPDATE policy does not pin are reported | The new statements ran read-only on a real project; tested on Postgres 16 |
 | 1.43.0 | Day-over-day comparison of 5xx and 401/403 for the API gateway and Auth; sessions blocking others; cache hit share | The new statements ran read-only on a real project; tested on Postgres 16 |
+| 1.44.0 | `tables`: table names the source code asks for, as a list to read before probing | Tried on one real site's source files; no deployed site is read |
 
 ## In progress
 

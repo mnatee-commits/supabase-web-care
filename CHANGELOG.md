@@ -3,6 +3,27 @@
 Versions before 1.10 were developed inside another repository; this file
 summarises them.
 
+## 1.44.0
+An idea taken from reading another project's audit skill (squirrelscan's
+`supabase-security-audit`, MIT; none of its code or text is used): let the list of tables to
+probe come from what the application's own code asks for.
+- New command `webcare tables --repo <source>`. It reads files on disk and prints the table
+  names found in `.from("x")` (supabase-js, Dart), `.table("x")` and `.from_("x")`
+  (supabase-py) and `/rest/v1/x` paths, with file and line, and the `--table` flags to pass
+  on. It contacts nothing and starts no probe: the probe sends requests to a real system, so
+  a person reads the list first.
+- A name built at run time is counted with its location, never guessed. `storage.from("x")`
+  is listed apart as a bucket. Minified bundles and the directories the credential scan skips
+  are not read. Methods of the same names in other libraries (`Buffer.from("ff", "hex")`, a
+  UI helper's `.table(...)`) are left out: on a real site's 251 files this took the first
+  version's 3 names and 61 unreadable calls down to the 1 real table.
+- The list is what the code asks for, not what exists. With a database connection `check`
+  already asks the catalog which tables `anon` may read, which is the fuller list; this
+  command is for when there is no connection. The NOT_RUN reason of `anon_probe` now points
+  to it.
+- Still not planned: reading the JavaScript of a deployed site.
+- Tests: 9 new, 307 pass without a database.
+
 ## 1.43.0
 Three checks from Supabase's detection guide (docs: observability/detecting), for a project
 that is checked from time to time rather than watched all day.
