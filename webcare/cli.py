@@ -24,7 +24,7 @@ from pathlib import Path
 from typing import Optional, Sequence
 
 from . import (
-    __version__, advisors, anon_probe, api_snapshot, auth_config, backups, baseline, changes, data_api, setup_init, db_health, edge_functions, functions_static, health, inventory, live, logs, pgrls_runner, secret_scan,
+    __version__, advisors, anon_probe, api_snapshot, auth_config, backups, baseline, changes, config_file, data_api, setup_init, db_health, edge_functions, functions_static, health, inventory, live, logs, pgrls_runner, secret_scan,
     focus, parity, platform, sarif, snapshot, source_tables, storage_buckets, table_writes,
 )
 from .model import ERROR, NOT_RUN, CheckResult, Refusal, severity_at_least
@@ -39,6 +39,7 @@ TITLES = {
     "rls_static": "RLS policies from SQL files (pgrls, offline)",
     "functions_static": functions_static.TITLE,
     "edge_functions": edge_functions.TITLE,
+    "config_file": config_file.TITLE,
     "rls_live": "RLS policies from the live catalog (pgrls)",
     "storage_live": "Storage policies from the live catalog (pgrls)",
     "extra_live": "Catalog checks beyond pgrls",
@@ -1090,6 +1091,10 @@ def cmd_check(args: argparse.Namespace) -> int:
         if edge.status != NOT_RUN:
             requested.add("edge_functions")
         checks.append(edge)
+        settings = config_file.run(repos, changed, args.changed_since or "")
+        if settings.status != NOT_RUN:
+            requested.add("config_file")
+        checks.append(settings)
 
     target_text = "ไม่มี (ตรวจจากไฟล์เท่านั้น)" if args.lang == "th" else "none (files only)"
     if args.snapshot or args.via_api:

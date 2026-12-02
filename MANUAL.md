@@ -115,6 +115,33 @@ a function that
   (`edge_service_role_no_caller_check`)
 - answers browsers on any website (`edge_cors_any_origin`)
 
+It also reads the code itself for seven signs, one finding of each kind per function:
+
+- a secret from the request compared with `==` or `===` (`edge_secret_plain_compare`)
+- request headers, a credential or a secret written to the log (`edge_logs_request_secret`)
+- an address taken from the request and fetched, with no check of its host in the file
+  (`edge_fetch_request_url`, medium)
+- an error's stack trace sent back to the caller (`edge_error_stack_returned`)
+- an SQL statement joined from text and run with `unsafe()` (`edge_sql_built_from_text`,
+  medium), or an `.or()` filter joined from text (`edge_filter_built_from_text`)
+- the browser's `Origin` sent back as it came, with credentials allowed
+  (`edge_cors_reflects_origin`)
+
+Each is a pattern on the page, not a traced flow: the tool does not follow a value from
+the request to where it is used, so read the line before changing it. What it does not
+look for at all: a user id taken from the request body instead of the session, missing
+rate limits, missing input validation, and prompt injection. Those need a person or an
+agent reading the function.
+
+`supabase/config.toml` is read as a file as well (the `config_file` check, `--focus
+config`). It reports internal schemas (`auth`, `storage`, `vault` and the like) listed for
+the Data API (`config_api_internal_schema`, medium), a row limit above 1000
+(`config_max_rows_high`), anonymous sign-ins, wildcard redirect addresses and an access
+token that lives longer than a day. Unconfirmed e-mail and a 6-character password are what
+`supabase init` writes, so they are information only. The file is what the local stack
+uses and what `supabase config push` would apply; it is not a reading of the hosted
+project. For that, use `--via-api` with `--with-auth-config` and `--with-data-api`.
+
 A function with `verify_jwt` off that checks a signature or a secret itself, as a
 webhook does, is listed as information only. These are signs, not proof: a check
 inside an imported package is not seen, and files cannot show a function deployed
@@ -288,7 +315,8 @@ python -m webcare check --snapshot staging.json --target <target name> --skip se
 | `secrets` | credentials left in the source tree |
 | `functions` | who may call `SECURITY DEFINER` functions, from files and the catalog; guards that trust `current_user`; functions that take a user id without asking who is calling; default privileges of new functions |
 | `tables` | RLS policies (pgrls), table write privileges, default privileges of new tables, policies open to every signed-in user, views that run as their owner, schemas left out of the checks, what an anonymous visitor can read (switches `--with-data-api` on) |
-| `edge` | Edge Functions from files: `verify_jwt`, the service role key without a caller check, any-origin CORS |
+| `edge` | Edge Functions from files: `verify_jwt`, the service role key without a caller check, any-origin CORS, and signs in the code (a secret compared with `===`, secrets in logs, an address fetched as given, SQL joined from text) |
+| `config` | `supabase/config.toml` as a file: internal schemas served by the Data API, a raised row limit, anonymous sign-ins, wildcard redirects |
 | `storage` | Storage policies and buckets |
 | `extensions` | pg_net, Vault and pg_cron reachable by the API roles |
 | `realtime` | tables Realtime sends out with RLS off; Broadcast and Presence policies open to everyone |

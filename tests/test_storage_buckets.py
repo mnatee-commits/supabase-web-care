@@ -7,9 +7,9 @@ from webcare.model import CheckResult
 from webcare.targets import Target
 
 
-def bucket(name="files", public=False, policies=1, anon=(), size=True, types=True, signed_in=()):
+def bucket(name="files", public=False, policies=1, anon=(), size=True, types=True, signed_in=(), active=()):
     return {"bucket": name, "public": public, "policies": policies, "anon_commands": list(anon),
-            "authenticated_commands": list(signed_in),
+            "authenticated_commands": list(signed_in), "active_types": list(active),
             "has_size_limit": size, "has_type_list": types}
 
 
@@ -103,3 +103,16 @@ def test_upsert_is_judged_bucket_by_bucket():
                     bucket("everything", signed_in=("ALL",)))
     assert found(result) == {("storage_bucket_upsert_incomplete", "low", "bucket 'reports'")}
     assert "SELECT and UPDATE" in result.findings[0].message and "authenticated" in result.findings[0].message
+
+
+def test_a_public_bucket_that_takes_file_types_a_browser_runs():
+    risky = judged(bucket("site", public=True, active=["image/svg+xml", "image/*", "made/up"]), expected=["site"])
+    assert found(risky) == {("storage_public_active_content", "low", "bucket 'site'")}
+    assert "image/*, image/svg+xml" in risky.findings[0].message and "made/up" not in risky.findings[0].message
+    # a private bucket is served only to those a policy lets in, so the same list is not reported
+    assert judged(bucket(active=["text/html"])).status == "PASS"
+    # an answer from an older saved snapshot has no such field
+    old = bucket("site", public=True)
+    del old["active_types"]
+    assert judged(old, expected=["site"]).status == "PASS"
+    assert "image/svg+xml" in storage_buckets.SQL and "unnest(b.allowed_mime_types)" in storage_buckets.SQL

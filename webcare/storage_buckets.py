@@ -3,7 +3,8 @@
 Two read-only statements, like the scheduled-jobs check: a probe that cannot
 fail, then one SELECT. What is read: each bucket's id, whether it is public,
 whether it has upload limits, and which commands its policies give to visitors
-who are not signed in. No row of storage.objects is read, so no file name and
+who are not signed in, and which of a short list of risky file types its list of
+allowed types takes in. No row of storage.objects is read, so no file name and
 no file content, and no policy expression leaves the database.
 
 A policy counts as belonging to a bucket when its expression quotes the
@@ -28,6 +29,13 @@ SOURCE = "storage"
 MAX_BUCKETS = 200
 PROBE_SQL = health.build_probe("storage", ("buckets",))
 _WRITES = {"INSERT", "UPDATE", "DELETE", "ALL"}
+# File types a browser runs as a page or a script when it opens the file's address,
+# and the wildcards that take them in.
+ACTIVE_TYPES = (
+    "image/svg+xml", "text/html", "application/xhtml+xml", "text/javascript", "application/javascript",
+    "text/xml", "application/xml", "image/*", "text/*", "application/*", "*/*",
+)
+ACTIVE_TYPES_SQL = ", ".join("'" + name + "'" for name in ACTIVE_TYPES)
 
 SQL = f"""with pol as (
   select p.policyname::text as policy, p.cmd::text as command, p.roles::text[] as roles,
@@ -44,6 +52,10 @@ select jsonb_build_object(
              b.public as public,
              b.file_size_limit is not null as has_size_limit,
              b.allowed_mime_types is not null as has_type_list,
+             coalesce((
+               select array_agg(distinct lower(t)) from unnest(b.allowed_mime_types) as t
+                where lower(t) in ({ACTIVE_TYPES_SQL})
+             ), array[]::text[]) as active_types,
              (select count(*) from pol where position(quote_literal(b.id) in pol.expr) > 0) as policies,
              coalesce((
                select array_agg(distinct pol.command) from pol
@@ -137,6 +149,14 @@ def judge(result: CheckResult, report: dict, target: Target) -> CheckResult:
                     "it, so replacing a file (upsert) fails; add the missing policy, scoped to this "
                     "bucket, or drop upsert from the client",
                 )
+        active = sorted(str(name) for name in bucket.get("active_types") or [] if str(name) in ACTIVE_TYPES)
+        if public and active:
+            add(
+                "storage_public_active_content", "low", place,
+                f"the bucket is public and its list of allowed file types takes in {', '.join(active)}: "
+                "a file of such a type can carry script that runs when someone opens its address. "
+                "List the exact types that are needed (image/png, image/jpeg, application/pdf and so on)",
+            )
         writable = public or int(bucket.get("policies") or 0) > 0
         if writable and not bucket.get("has_size_limit") and not bucket.get("has_type_list"):
             add(

@@ -3,6 +3,34 @@
 Versions before 1.10 were developed inside another repository; this file
 summarises them.
 
+## 1.45.0
+Gaps found by reading another project's pattern catalogue (supalock 1.0.0, MIT; it was not
+installed or run, and none of its code or text is used). Most of what it lists for Edge
+Functions, Storage and sign-in settings was already checked here; these are the parts that
+were not.
+- `edge_functions` now also reads the code for seven signs, one finding of each kind per
+  function: a secret from the request compared with `==` or `===`
+  (`edge_secret_plain_compare`, low), headers or secrets written to the log
+  (`edge_logs_request_secret`, low), an address from the request fetched with no host check
+  in the file (`edge_fetch_request_url`, medium), a stack trace sent to the caller
+  (`edge_error_stack_returned`, low), SQL joined from text for `unsafe()`
+  (`edge_sql_built_from_text`, medium), an `.or()` filter joined from text
+  (`edge_filter_built_from_text`, low), and the browser's Origin sent back with credentials
+  allowed (`edge_cors_reflects_origin`, low). They are patterns, not traced flows.
+- `storage_buckets`: a public bucket whose list of allowed types takes in SVG, HTML,
+  script, XML or a wildcard such as `image/*` (`storage_public_active_content`, low). The
+  query reads which of eleven fixed type names are on the list; still no object row.
+- New check `config_file` (`--focus config`): `supabase/config.toml` read as a file.
+  Internal schemas listed for the Data API (medium), a row limit above 1000, anonymous
+  sign-ins, wildcard redirects, a token that lives over a day (low); the two values
+  `supabase init` writes by default are information. It says what the file would apply,
+  not what the hosted project is set to.
+- Not attempted, and said so in the manual: a user id taken from the request body, rate
+  limits, input validation, prompt injection. A pattern cannot judge those.
+- Tried on 25 script files of a real site: no finding, so no false alarm there; the
+  site's Edge Function sources were not at hand, so the new rules have only met samples.
+- Tests: 8 new.
+
 ## 1.44.0
 An idea taken from reading another project's audit skill (squirrelscan's
 `supabase-security-audit`, MIT; none of its code or text is used): let the list of tables to

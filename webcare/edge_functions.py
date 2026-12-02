@@ -47,6 +47,40 @@ _READS_CREDENTIAL = re.compile(
 _CORS_ANY = re.compile(r"Access-Control-Allow-Origin[\"'`]?\s*[:,]\s*[\"'`]\*[\"'`]", re.IGNORECASE)
 _SHARED_IMPORT = re.compile(r"[\"'`](\.\.?/[^\"'`\n]*)[\"'`]")
 
+# Signs in the code itself, apart from who may call the function.
+_CREDENTIAL_HEADER = r"[\"'`](?:authorization|apikey|cookie|x-[a-z0-9-]*(?:secret|signature|token|key))[\"'`]"
+_HEADER_GET = r"headers\s*\.\s*get\s*\(\s*" + _CREDENTIAL_HEADER + r"\s*\)"
+_NOTHING = r"(?:null\b|undefined\b|\"\"|''|``)"
+_HEADER_VARIABLE = re.compile(r"(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*[^;\n]*?" + _HEADER_GET, re.IGNORECASE)
+_HEADER_COMPARED = re.compile(
+    _HEADER_GET + r"\s*[!=]==?\s*(?!" + _NOTHING + r")[\w(`\"']|[\w)`\"']\s*[!=]==?\s*[\w$.]*" + _HEADER_GET,
+    re.IGNORECASE,
+)
+_TIMING_SAFE = re.compile(r"\btimingSafeEqual\s*\(|\bcrypto\s*\.\s*subtle\s*\.\s*verify\s*\(")
+_CONSOLE = re.compile(r"\bconsole\s*\.\s*(?:log|info|debug|warn|error)\s*\(([^;\n]{0,300})")
+_LOGS_SECRET = re.compile(
+    r"\bheaders\s*(?:[,)\]}]|$|\.\s*entries\s*\()|" + _HEADER_GET
+    + r"|\benv\s*\.\s*get\s*\(\s*[\"'`][A-Z0-9_]*(?:KEY|SECRET|TOKEN|PASSWORD)[\"'`]",
+    re.IGNORECASE,
+)
+_BODY_NAMES = re.compile(
+    r"(?:const|let|var)\s*\{([^}]*)\}\s*=\s*(?:await\s+)?[\w$.]+\s*\.\s*(?:json|formData)\s*\(\s*\)"
+)
+_BODY_OBJECT = re.compile(
+    r"(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:await\s+)?[\w$.]+\s*\.\s*(?:json|formData)\s*\(\s*\)"
+)
+_QUERY_NAME = re.compile(
+    r"(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*[^;\n]*?searchParams\s*\.\s*get\s*\("
+)
+_HOST_CHECK = re.compile(r"\.\s*(?:hostname|host|origin)\b(?!\s*=[^=])")
+_STACK_RETURNED = re.compile(r"(?:new\s+Response|Response\s*\.\s*json)\s*\([^;]{0,300}?\.\s*stack\b")
+_SQL_FROM_TEXT = re.compile(r"\.\s*unsafe\s*\(\s*(?:`[^`]*\$\{|[\"'][^\"'\n]*[\"']\s*\+)")
+_FILTER_FROM_TEXT = re.compile(r"\.\s*or\s*\(\s*(?:`[^`]*\$\{|[\"'][^\"'\n]*[\"']\s*\+)")
+_CORS_CREDENTIALS = re.compile(r"Access-Control-Allow-Credentials[\"'`]?\s*[:,]\s*[\"'`]?true", re.IGNORECASE)
+_ORIGIN_VARIABLE = re.compile(
+    r"(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*[^;\n]*?headers\s*\.\s*get\s*\(\s*[\"'`]origin[\"'`]", re.IGNORECASE
+)
+
 
 def _without_comments(text: str) -> str:
     """The text with comments blanked out, keeping every offset and line break."""
@@ -218,6 +252,130 @@ def _definition(text: str, name: str) -> str:
     return block + "".join(_block(text, other, exported=False) or _block(text, other, exported=True) for other in sorted(called))
 
 
+def _line_of(text: str, offset: int) -> int:
+    return text.count("\n", 0, offset) + 1
+
+
+def _used(name: str) -> "re.Pattern[str]":
+    """`name` passed on as a value: not `!name`, not `name.length`, not `typeof name`."""
+    return re.compile(r"(?<![\w$.!])(?<!typeof )" + re.escape(name) + r"(?![\w$])(?!\s*[.?(\[])")
+
+
+def _compared(name: str, text: str) -> Optional["re.Match[str]"]:
+    """`name` set against another value with == or ===; a test for null or "" is not that."""
+    after = re.compile(r"(?<![\w$.])" + re.escape(name) + r"\s*[!=]==?\s*(?!" + _NOTHING + r")[\w(`\"']")
+    before = re.compile(r"([\w$.]+|[)`\"'}])\s*[!=]==?\s*" + re.escape(name) + r"(?![\w$])")
+    found = after.search(text)
+    if found:
+        return found
+    for found in before.finditer(text):
+        if found.group(1) not in ("null", "undefined"):
+            return found
+    return None
+
+
+def code_signs(texts: list[tuple[Path, str]]) -> list[tuple[str, str, Path, int, str]]:
+    """Signs read from the code of one function: (rule, severity, file, line, what was seen).
+
+    Each is a pattern on the page, never a traced flow. A value that is checked three
+    lines earlier in a way these patterns do not know still shows up here."""
+    signs: list[tuple[str, str, Path, int, str]] = []
+    for path, text in texts:
+        def add(rule: str, severity: str, offset: int, seen: str) -> None:
+            if not any(sign[0] == rule for sign in signs):  # one of each kind per function
+                signs.append((rule, severity, path, _line_of(text, offset), seen))
+
+        # A secret from the request compared with ===: the comparison stops at the first
+        # character that differs, and nothing ties the secret to this one request.
+        if not _TIMING_SAFE.search(text):
+            match = _HEADER_COMPARED.search(text)
+            if not match:
+                for name in _HEADER_VARIABLE.findall(text):
+                    match = _compared(name, text)
+                    if match:
+                        break
+            if match:
+                add("edge_secret_plain_compare", "low", match.start(),
+                    "compares a secret from the request with == or ===")
+
+        secrets_held = set(_HEADER_VARIABLE.findall(text))
+        for call in _CONSOLE.finditer(text):
+            inside = call.group(1)
+            if _LOGS_SECRET.search(inside) or any(_used(name).search(inside) for name in secrets_held):
+                add("edge_logs_request_secret", "low", call.start(),
+                    "writes request headers, a credential from the request or a secret to the log")
+                break
+
+        from_request: set[str] = set(_QUERY_NAME.findall(text))
+        for group in _BODY_NAMES.findall(text):
+            for part in group.split(","):
+                part = part.split("=")[0].strip().lstrip(".")
+                if part:
+                    from_request.add(part.split(":")[-1].strip())
+        objects = set(_BODY_OBJECT.findall(text))
+        if (from_request or objects) and not _HOST_CHECK.search(text):
+            for call in re.finditer(r"(?<![\w$.])fetch\s*\(\s*([A-Za-z_$][\w$]*)\s*(\.\s*[\w$]+)?\s*[,)]", text):
+                name, member = call.group(1), call.group(2)
+                if (not member and name in from_request) or (member and name in objects):
+                    add("edge_fetch_request_url", "medium", call.start(),
+                        "fetches an address taken from the request, and no check of its host was found")
+                    break
+
+        match = _STACK_RETURNED.search(text)
+        if match:
+            add("edge_error_stack_returned", "low", match.start(), "sends an error's stack trace back to the caller")
+        match = _SQL_FROM_TEXT.search(text)
+        if match:
+            add("edge_sql_built_from_text", "medium", match.start(),
+                "builds an SQL statement by joining text and runs it with unsafe()")
+        match = _FILTER_FROM_TEXT.search(text)
+        if match:
+            add("edge_filter_built_from_text", "low", match.start(),
+                "builds an .or() filter by joining text")
+        credentials = _CORS_CREDENTIALS.search(text)
+        if credentials:
+            for name in _ORIGIN_VARIABLE.findall(text):
+                reflected = re.search(
+                    r"Access-Control-Allow-Origin[\"'`]?\s*[:,]\s*" + re.escape(name) + r"(?![\w$])", text, re.IGNORECASE)
+                listed = re.search(r"\.\s*(?:has|includes|indexOf)\s*\(\s*" + re.escape(name) + r"\s*\)", text)
+                if reflected and not listed:
+                    add("edge_cors_reflects_origin", "low", reflected.start(),
+                        "sends back whatever Origin the browser names, with credentials allowed")
+                    break
+    return signs
+
+
+_SIGN_ADVICE = {
+    "edge_secret_plain_compare": (
+        "A plain comparison stops at the first character that differs, and a fixed secret can be replayed "
+        "by anyone who sees one request. Compare with timingSafeEqual, or sign the body (HMAC) with a timestamp"
+    ),
+    "edge_logs_request_secret": (
+        "Everyone who can read the function's logs, and every log drain, then holds it. Log that a "
+        "credential was present, never its value"
+    ),
+    "edge_fetch_request_url": (
+        "A caller can then make the function request any address, with the function's network position and "
+        "name. Allow only the hosts that are meant, require https and refuse redirects"
+    ),
+    "edge_error_stack_returned": (
+        "It shows file paths and the shape of the code to whoever caused the error. Log it, and answer "
+        "with a short message and a request id"
+    ),
+    "edge_sql_built_from_text": (
+        "If any joined part comes from the request this is SQL injection, with whatever rights the "
+        "connection has. Use the tagged template or bound parameters"
+    ),
+    "edge_filter_built_from_text": (
+        "A value holding a comma or a bracket can then add conditions of its own. Use .eq(), .in() and "
+        "the like for values from the request, or strip the filter syntax first"
+    ),
+    "edge_cors_reflects_origin": (
+        "Any website can then read the answers with the visitor's cookies. Answer only origins on a list"
+    ),
+}
+
+
 def judge(function: EdgeFunction) -> list[Finding]:
     texts = [(path, _without_comments(_read(path))) for path in function.files]
     own_count = function.own or len(texts)
@@ -293,6 +451,12 @@ def judge(function: EdgeFunction) -> list[Finding]:
             f"function {function.name} answers browsers on any website (Access-Control-Allow-Origin: *)"
             f"{where(cors)}. "
             "Name the site's own origins instead, unless every website is meant to call it",
+        ))
+    for rule, severity, path, line, seen in code_signs(texts):
+        spot = (path, line)
+        findings.append(Finding(
+            SOURCE, rule, severity, at(spot),
+            f"function {function.name} {seen}{where(spot)}. {_SIGN_ADVICE[rule]}",
         ))
     return findings
 

@@ -123,3 +123,88 @@ def test_two_functions_sharing_a_helper_never_share_a_location(tmp_path):
     result = edge_functions.run([tmp_path])
     keys = [baseline.key("edge_functions", f.rule, f.location) for f in result.findings]
     assert len(keys) == 4 and len(set(keys)) == 4
+
+
+BAD_CODE = """
+import postgres from "npm:postgres";
+const sql = postgres(Deno.env.get("SUPABASE_DB_URL")!);
+Deno.serve(async (req) => {
+  const origin = req.headers.get("Origin") || "*";
+  const cors = { "Access-Control-Allow-Origin": origin, "Access-Control-Allow-Credentials": "true" };
+  const secret = req.headers.get("x-cron-secret");
+  if (secret !== Deno.env.get("CRON_SECRET")) return new Response("no", { status: 403 });
+  console.log("headers", Object.fromEntries(req.headers.entries()));
+  try {
+    const { url, search } = await req.json();
+    const page = await fetch(url);
+    const rows = await sql.unsafe(`select * from t where a ilike '%${search}%'`);
+    const { data } = await supabase.from("t").select().or(`a.eq.${search},b.eq.1`);
+    return new Response(JSON.stringify({ rows, data }), { headers: cors });
+  } catch (err) {
+    return new Response(JSON.stringify({ message: err.message, stack: err.stack }), { status: 500 });
+  }
+});
+"""
+
+GOOD_CODE = """
+import { timingSafeEqual } from "jsr:@std/crypto/timing-safe-equal";
+const ALLOWED = new Set(["https://app.example.com"]);
+Deno.serve(async (req) => {
+  const origin = req.headers.get("Origin") ?? "";
+  const allow = ALLOWED.has(origin) ? origin : "https://app.example.com";
+  const cors = { "Access-Control-Allow-Origin": allow, "Access-Control-Allow-Credentials": "true" };
+  const authHeader = req.headers.get("Authorization");
+  if (!authHeader || authHeader === null) return new Response("no", { status: 401 });
+  // console.log(req.headers) and fetch(url) in a comment are not code
+  console.log(JSON.stringify({ hasAuth: !!authHeader, has: req.headers.has("authorization"), n: authHeader.length }));
+  const { url, name } = await req.json();
+  const parsed = new URL(url);
+  if (parsed.hostname !== "api.github.com") return new Response("no", { status: 400 });
+  const page = await fetch(parsed, { redirect: "error" });
+  const other = await fetch("https://api.example.com/x", { body: name });
+  const { data } = await supabase.from("t").select().or("a.eq.1,b.eq.2");
+  const rows = await sql`select 1 where a = ${name}`;
+  try { } catch (err) { console.error("failed", err.message); return new Response("error", { status: 500 }); }
+  return new Response("ok", { headers: cors });
+});
+"""
+
+
+def one_function(tmp_path, code, name="job"):
+    folder = tmp_path / "supabase" / "functions" / name
+    folder.mkdir(parents=True)
+    (folder / "index.ts").write_text(code)
+    return edge_functions.run([tmp_path])
+
+
+def test_signs_in_the_code_are_reported_once_each_with_their_line(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    result = one_function(tmp_path, BAD_CODE)
+    assert {(f.rule, f.severity, f.location.rsplit(":", 1)[1]) for f in result.findings} == {
+        ("edge_cors_reflects_origin", "low", "6"),
+        ("edge_secret_plain_compare", "low", "8"),
+        ("edge_logs_request_secret", "low", "9"),
+        ("edge_fetch_request_url", "medium", "12"),
+        ("edge_sql_built_from_text", "medium", "13"),
+        ("edge_filter_built_from_text", "low", "14"),
+        ("edge_error_stack_returned", "low", "17"),
+    }
+    assert all(f.message.startswith("function job ") for f in result.findings)
+
+
+def test_the_careful_version_of_the_same_code_passes(tmp_path):
+    assert one_function(tmp_path, GOOD_CODE).status == "PASS"
+
+
+def test_a_secret_compared_through_a_member_of_the_body_and_a_bearer_string(tmp_path):
+    code = """
+    Deno.serve(async (req) => {
+      const body = await req.json();
+      const token = req.headers.get("authorization");
+      if (`Bearer ${Deno.env.get("JOB_TOKEN")}` === token) { await fetch(body.callback); }
+      console.log("token", token);
+      return new Response("ok");
+    });
+    """
+    rules = {f.rule for f in one_function(tmp_path, code).findings}
+    assert rules == {"edge_secret_plain_compare", "edge_fetch_request_url", "edge_logs_request_secret"}

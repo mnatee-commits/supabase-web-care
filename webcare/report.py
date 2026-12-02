@@ -23,6 +23,7 @@ TITLES_TH = {
     "rls_static": "นโยบาย RLS จากไฟล์ SQL (pgrls แบบออฟไลน์)",
     "functions_static": "ฟังก์ชัน SECURITY DEFINER จากไฟล์ SQL (ใครเรียกได้, search_path)",
     "edge_functions": "Edge Functions จากไฟล์ (ใครเรียกได้ และทำงานด้วยสิทธิ์ใด)",
+    "config_file": "การตั้งค่าในไฟล์ supabase/config.toml (สิ่งที่ไฟล์นี้จะนำไปตั้ง)",
     "rls_live": "นโยบาย RLS จากฐานข้อมูล (pgrls)",
     "storage_live": "นโยบายของ Storage (pgrls)",
     "extra_live": "การตรวจเพิ่มจาก catalog",
