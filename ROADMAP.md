@@ -52,7 +52,8 @@ it has run against a real Supabase project, not only against the test suite.
 | 1.42.0 | pgrls claims about anonymous access are checked against the live catalog; columns an UPDATE policy does not pin are reported | The new statements ran read-only on a real project; tested on Postgres 16 |
 | 1.43.0 | Day-over-day comparison of 5xx and 401/403 for the API gateway and Auth; sessions blocking others; cache hit share | The new statements ran read-only on a real project; tested on Postgres 16 |
 | 1.44.0 | `tables`: table names the source code asks for, as a list to read before probing | Tried on one real site's source files; no deployed site is read |
-| 1.45.0 | Edge Function code signs, risky file types in public buckets, `config_file` | Samples and one real site's 25 script files; real Edge Function sources not yet |
+| 1.45.0 | Edge Function code signs, risky file types in public buckets, `config_file` | Samples and one real site's 25 script files. Later run on six deployed Edge Functions of a real project: no false alarm, and no finding from the seven code signs either, while a person reading the same code found five medium problems (a rate limit that was built but never enforced, a guard that switched off on an unexpected setting, a setup route with no sign-in, tenant scoping left entirely to RLS, a status decided by a database function). None of those is a pattern on one line, so the signs could not have seen them |
+| 1.46.0 | Tests on Python 3.11 to 3.13 and Postgres 16 and 17; pinned Actions; Dependabot for Actions | GitHub Actions, six combinations |
 
 ## In progress
 

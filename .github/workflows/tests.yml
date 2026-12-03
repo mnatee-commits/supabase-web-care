@@ -10,11 +10,19 @@ permissions:
 
 jobs:
   tests:
+    name: tests (Python ${{ matrix.python }}, Postgres ${{ matrix.postgres }})
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        # Every Python the package says it supports, and both Postgres majors that
+        # Supabase projects run today.
+        python: ["3.11", "3.12", "3.13"]
+        postgres: ["16", "17"]
     services:
       postgres:
-        image: postgres:16
+        image: postgres:${{ matrix.postgres }}
         env:
           POSTGRES_PASSWORD: postgres
         ports:
@@ -25,12 +33,12 @@ jobs:
           --health-timeout 5s
           --health-retries 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803  # v6.1.0
         with:
           persist-credentials: false
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1  # v6.3.0
         with:
-          python-version: "3.13"
+          python-version: ${{ matrix.python }}
       - name: Install pinned dependencies
         run: pip install --require-hashes -r requirements-dev.lock
       - name: Run the tests against a throwaway Postgres
@@ -41,3 +49,16 @@ jobs:
         run: python -m pytest -q
       - name: The toolkit finds no credential in its own tree
         run: python -m webcare secrets . --fail-on high
+
+  # One name to require in branch protection, whatever the matrix grows to.
+  tests-passed:
+    name: tests
+    if: always()
+    needs: tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Every combination passed
+        env:
+          RESULT: ${{ needs.tests.result }}
+        run: '[ "$RESULT" = "success" ]'

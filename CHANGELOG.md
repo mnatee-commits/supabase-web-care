@@ -3,6 +3,23 @@
 Versions before 1.10 were developed inside another repository; this file
 summarises them.
 
+## 1.46.0
+From a sixth outside review (of 1.45.0). No check changes; this is about how the toolkit
+itself is tested and kept current.
+- The tests now run on every Python the package says it supports (3.11, 3.12, 3.13) and on
+  Postgres 16 and 17, six combinations. Before, only 3.13 with 16 ran, while real Supabase
+  projects are on 17. A job named `tests` passes only when all six do, so branch protection
+  can require one name.
+- Both workflows pin their Actions to a commit (checkout v6.1.0, setup-python v6.3.0, which
+  run on Node 24). The test workflow used moving tags before.
+- `.github/dependabot.yml` proposes updates of those pins weekly. Python dependencies stay
+  out of it: they are locked with hashes, and alerts for them are a repository setting.
+- The manual and the roadmap now say what happened when the Edge Function code signs met six
+  deployed functions of a real project: no false alarm and no finding, while a person reading
+  the code found five medium problems. A clean result from the signs says little.
+- Still open from that review, in this order: lint, type and coverage gates and a smaller
+  `cli.py`; sample reports and issue templates; a wheel with checksum on each release.
+
 ## 1.45.0
 Gaps found by reading another project's pattern catalogue (supalock 1.0.0, MIT; it was not
 installed or run, and none of its code or text is used). Most of what it lists for Edge

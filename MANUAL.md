@@ -131,7 +131,9 @@ Each is a pattern on the page, not a traced flow: the tool does not follow a val
 the request to where it is used, so read the line before changing it. What it does not
 look for at all: a user id taken from the request body instead of the session, missing
 rate limits, missing input validation, and prompt injection. Those need a person or an
-agent reading the function.
+agent reading the function. On six deployed functions of a real project the seven signs
+raised nothing, false or true, while a reading of the same code found five medium problems;
+a clean result from these signs says little about a function.
 
 `supabase/config.toml` is read as a file as well (the `config_file` check, `--focus
 config`). It reports internal schemas (`auth`, `storage`, `vault` and the like) listed for
