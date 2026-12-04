@@ -3,6 +3,24 @@
 Versions before 1.10 were developed inside another repository; this file
 summarises them.
 
+## 1.47.0
+The skill had fallen behind the toolkit: its text described the checks as they stood around
+1.40. No check changes in this release.
+- `skills/supabase-web-care/SKILL.md` (and `CHAT-INSTRUCTIONS.md`, which is the same text) now
+  covers what 1.41 to 1.45 added: the Edge Function code signs, `config_file`, the `tables`
+  command, risky file types in public buckets, the day-over-day log comparison, blocking
+  sessions, columns an UPDATE policy does not pin, unused privileges, the pg_net queue
+  warning, and the re-rating of two pgrls claims against the live catalog.
+- The one very long paragraph about the Management API route is now a list, one item per
+  check, with the same sentences. Two sentences moved next to what they are about.
+- New section "What a clean result does not tell you": four things learned on real projects.
+  The code signs are narrow; compare what runs with what was reviewed; two databases that
+  run the same code can differ underneath; test that the allowed case still works, not only
+  the refusals.
+- The manual checklist's Edge Functions entry lists what to read a function for.
+- Still open from the sixth outside review: lint, type and coverage gates and a smaller
+  `cli.py`; sample reports and issue templates; a wheel with checksum on each release.
+
 ## 1.46.0
 From a sixth outside review (of 1.45.0). No check changes; this is about how the toolkit
 itself is tested and kept current.

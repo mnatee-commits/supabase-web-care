@@ -56,7 +56,7 @@ Claims taken from `app_metadata` or `auth.jwt()` stay as they were until the tok
 
 ## Edge Functions
 
-For each function, check `verify_jwt` in `supabase/config.toml` or the function settings. Where it is off, the function's own code must establish who is calling before doing anything on their behalf.
+For each function, check `verify_jwt` in `supabase/config.toml` or the function settings. Where it is off, the function's own code must establish who is calling before doing anything on their behalf. The toolkit's code signs do not settle this. Read each function for: every entry path and how the caller is identified on it; any user, tenant or record id taken from the request and used with the service role key; whether tenant separation is done in the code or left to RLS, and if left to RLS, which policy does it; limits on cost (rate, size, calls to paid services) and whether the limit is actually awaited; setup or admin routes left reachable; guards that depend on an environment setting, and what happens when the setting has an unexpected value.
 
 ## Access tokens used by CI and agents
 
