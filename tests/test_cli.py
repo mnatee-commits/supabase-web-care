@@ -134,6 +134,8 @@ def test_requested_target_that_cannot_run_exits_two(tmp_path):
 @needs_pgrls
 def test_live_check_end_to_end(pg, tmp_path, monkeypatch):
     monkeypatch.setenv("WEBCARE_DATABASE_URL", pg.auditor_bad)
+    # The test server's own minor release is not what this test is about.
+    monkeypatch.setattr("webcare.db_health.LATEST_MINOR", {})
     out = tmp_path / "out"
     code = main(
         ["check", "--skip", "secrets", "--skip", "static", "--target", "bad",

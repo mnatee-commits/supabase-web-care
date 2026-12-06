@@ -55,6 +55,7 @@ it has run against a real Supabase project, not only against the test suite.
 | 1.45.0 | Edge Function code signs, risky file types in public buckets, `config_file` | Samples and one real site's 25 script files. Later run on six deployed Edge Functions of a real project: no false alarm, and no finding from the seven code signs either, while a person reading the same code found five medium problems (a rate limit that was built but never enforced, a guard that switched off on an unexpected setting, a setup route with no sign-in, tenant scoping left entirely to RLS, a status decided by a database function). None of those is a pattern on one line, so the signs could not have seen them |
 | 1.46.0 | Tests on Python 3.11 to 3.13 and Postgres 16 and 17; pinned Actions; Dependabot for Actions | GitHub Actions, six combinations |
 | 1.47.0 | Skill text brought up to the toolkit; lessons from real reviews | Text only; the lessons come from reviews of two real projects |
+| 1.48.0 | `match-functions`; functions that take a tenant id and never test it; minor release behind | The tenant rule and the generated statement ran read-only on a real project (Postgres 17); the version rule matched what two real databases report |
 
 ## In progress
 

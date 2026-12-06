@@ -61,6 +61,7 @@ def test_connections_size_versions_and_slow_statements():
     assert found(result) == {
         ("connections_near_limit", "high", "database"),      # 55 of 57 usable
         ("postgres_end_of_life", "medium", "database"),      # 14 ended on 2026-11-12
+        ("postgres_minor_behind", "medium", "database"),     # 14.12, and 14.25 is out
         ("extension_update_available", "info", "extensions"),
         ("slow_statement", "low", "query id 42"),            # slow and often; 43 ran too few times, 44 is fast
     }
@@ -68,11 +69,32 @@ def test_connections_size_versions_and_slow_statements():
     soon = db_health.judge(CheckResult(id="db_health", title=db_health.TITLE),
                            report(server_version_num=150010, connections={"in_use": 9, "max": 60, "reserved": 3}),
                            today=date(2027, 8, 1))
-    assert found(soon) == {("postgres_end_of_life", "low", "database")}
+    assert found(soon) == {("postgres_end_of_life", "low", "database"), ("postgres_minor_behind", "medium", "database")}
     assert any("connections in use: 9 of 57" in note for note in soon.notes)
-    calm = db_health.judge(CheckResult(id="db_health", title=db_health.TITLE), report(server_version_num=170011),
+    calm = db_health.judge(CheckResult(id="db_health", title=db_health.TITLE), report(server_version_num=170012),
                            today=date(2026, 11, 23))
     assert calm.findings == [] and any("pg_stat_statements is not installed" in note for note in calm.notes)
+    assert not any("unable to assess" in note for note in calm.notes)
+
+
+def test_a_minor_release_behind_is_reported_and_an_old_list_says_it_cannot_tell():
+    from datetime import date
+
+    def at(version, day):
+        return db_health.judge(CheckResult(id="db_health", title=db_health.TITLE),
+                               report(server_version_num=version), today=day)
+
+    behind = at(170011, date(2026, 11, 23))
+    assert found(behind) == {("postgres_minor_behind", "medium", "database")}
+    assert "17.11 is 1 minor release(s) behind 17.12" in behind.findings[0].message
+    # Still behind however old the list is: a newer release only makes it more so.
+    assert found(at(170011, date(2028, 1, 1))) == {("postgres_minor_behind", "medium", "database")}
+    # On the newest release the toolkit knows, once the list is old: no finding, and no "current" either.
+    stale = at(170012, date(2027, 4, 1))
+    assert stale.findings == [] and any("unable to assess" in note and "2026-11-12" in note for note in stale.notes)
+    # A major version the toolkit has no list for is left to the end-of-support note.
+    unknown = at(200001, date(2026, 11, 23))
+    assert unknown.findings == [] and not any("unable to assess" in note for note in unknown.notes)
 
 
 def test_each_part_is_judged_with_its_thresholds():

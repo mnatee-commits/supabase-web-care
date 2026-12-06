@@ -3,6 +3,8 @@
     check         run every check that the given inputs allow and write a report
     secrets       scan a source tree for credentials
     tables        list the table names the source code asks for (reads files only)
+    match-functions  print one read-only statement that tells whether the database holds
+                  the function bodies in the SQL files given (reads files only)
     probe         ask the Data API what an anonymous visitor can read (HEAD only)
     preflight     show what the connecting database role is able to do
     snapshot-sql  print the read-only statement that takes a catalog snapshot
@@ -25,7 +27,7 @@ from typing import Optional, Sequence
 
 from . import (
     __version__, advisors, anon_probe, api_snapshot, auth_config, backups, baseline, changes, config_file, data_api, setup_init, db_health, edge_functions, functions_static, health, inventory, live, logs, pgrls_runner, secret_scan,
-    focus, parity, platform, sarif, snapshot, source_tables, storage_buckets, table_writes,
+    focus, function_match, parity, platform, sarif, snapshot, source_tables, storage_buckets, table_writes,
 )
 from .model import ERROR, NOT_RUN, CheckResult, Refusal, severity_at_least
 from .report import DEFAULT_LANGUAGE, LANGUAGE_ENV, LANGUAGES, Report
@@ -275,6 +277,18 @@ def build_parser() -> argparse.ArgumentParser:
     tables.add_argument("--max-bytes", type=int, default=secret_scan.DEFAULT_MAX_BYTES, help="largest file to read")
     tables.set_defaults(handler=cmd_tables)
 
+    match = commands.add_parser(
+        "match-functions",
+        help="print one read-only SELECT that tells whether the database holds the functions in these SQL files",
+        description="Reads CREATE FUNCTION statements from SQL files and prints one read-only SELECT. Run "
+                    "that statement where you already have access (SQL editor, psql, a read-only "
+                    "connector): for each function it answers whether the database holds the same body, "
+                    "by comparing hashes inside the database. This command contacts nothing.",
+    )
+    match.add_argument("--sql-file", action="append", default=[], required=True,
+                       help="SQL file to read; repeatable, in the order the files were applied")
+    match.set_defaults(handler=cmd_match_functions)
+
     probe = commands.add_parser("probe", help="HEAD-only check of what an anonymous visitor can read")
     probe.add_argument("--target", required=True, help="declared target")
     _add_target_options(probe)
@@ -349,6 +363,20 @@ def cmd_secrets(args: argparse.Namespace) -> int:
     _print_findings(result, args.show_info)
     print(f"{result.status}: {result.evidence}")
     return _exit_code(result, args.fail_on)
+
+
+def cmd_match_functions(args: argparse.Namespace) -> int:
+    files = [Path(p) for p in args.sql_file]
+    try:
+        missing = [str(p) for p in files if not p.is_file()]
+        if missing:
+            raise Refusal("file not found: " + ", ".join(missing))
+        text = function_match.render(function_match.collect(files))
+    except Refusal as refusal:
+        print(f"refused: {refusal}", file=sys.stderr)
+        return EXIT_REFUSED
+    print(text)
+    return 0
 
 
 def cmd_tables(args: argparse.Namespace) -> int:

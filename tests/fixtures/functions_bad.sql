@@ -179,3 +179,59 @@ revoke all on public.ref_codes from anon, authenticated;
 grant select on public.ref_codes to anon, authenticated;
 create policy ref_all on public.ref_codes for all using (true) with check (true);
 
+
+-- SECURITY DEFINER functions that take a tenant id. The first asks who is calling but never
+-- checks the id; the second uses the caller's own as a fallback, still unchecked; the third
+-- refuses an id that is not the caller's; the fourth compares it with a helper's result; the
+-- fifth has its check commented out.
+create table public.clinic_staff (user_id uuid, clinic_id uuid, email text);
+alter table public.clinic_staff enable row level security;
+create function private.my_clinic() returns uuid language sql stable security definer set search_path = ''
+as $$ select clinic_id from public.clinic_staff where user_id = auth.uid() $$;
+create function public.clinic_emails(p_clinic_id uuid) returns setof text
+language plpgsql security definer set search_path = ''
+as $$ begin
+  if auth.uid() is null then raise exception 'sign in'; end if;
+  return query select email from public.clinic_staff where clinic_id = p_clinic_id;
+end $$;
+create function public.clinic_notice(p_clinic_id uuid default null, p_text text default '') returns uuid
+language plpgsql security definer set search_path = ''
+as $$ declare target uuid; begin
+  target := coalesce(p_clinic_id, private.my_clinic());
+  return target;
+end $$;
+create function public.clinic_emails_checked(p_clinic_id uuid) returns setof text
+language plpgsql security definer set search_path = ''
+as $$ begin
+  if p_clinic_id is distinct from private.my_clinic() then raise exception 'not yours'; end if;
+  return query select email from public.clinic_staff where clinic_id = p_clinic_id;
+end $$;
+create function public.clinic_emails_sql(org_id uuid) returns setof text
+language sql security definer set search_path = ''
+as $$ select email from public.clinic_staff where clinic_id = org_id and org_id = private.my_clinic() $$;
+create function public.clinic_emails_unguarded(tenant_id uuid) returns setof text
+language plpgsql security definer set search_path = ''
+as $$ begin
+  -- if tenant_id is distinct from private.my_clinic() then raise exception 'not yours'; end if;
+  return query select email from public.clinic_staff where clinic_id = tenant_id;
+end $$;
+revoke all on function public.clinic_emails(uuid), public.clinic_notice(uuid, text), public.clinic_emails_checked(uuid),
+  public.clinic_emails_sql(uuid), public.clinic_emails_unguarded(uuid) from public, anon;
+grant execute on function public.clinic_emails(uuid), public.clinic_notice(uuid, text), public.clinic_emails_checked(uuid),
+  public.clinic_emails_sql(uuid), public.clinic_emails_unguarded(uuid) to authenticated;
+
+-- Two more shapes: an IF that only tests the id for NULL is no check; an id handed to a
+-- helper may be one, so that function is left alone.
+create function private.require_clinic(p uuid) returns void language plpgsql set search_path = ''
+as $$ begin if p is distinct from private.my_clinic() then raise exception 'not yours'; end if; end $$;
+create function public.clinic_emails_nullcheck(p_clinic_id uuid) returns setof text
+language plpgsql security definer set search_path = ''
+as $$ begin
+  if p_clinic_id is null then raise exception 'clinic required'; end if;
+  return query select email from public.clinic_staff where clinic_id = p_clinic_id;
+end $$;
+create function public.clinic_emails_scoped(p_clinic_id uuid) returns setof text
+language sql security definer set search_path = ''
+as $$ select email from public.clinic_staff, private.require_clinic(p_clinic_id) where clinic_id = p_clinic_id $$;
+revoke all on function public.clinic_emails_nullcheck(uuid), public.clinic_emails_scoped(uuid) from public, anon;
+grant execute on function public.clinic_emails_nullcheck(uuid), public.clinic_emails_scoped(uuid) to authenticated;

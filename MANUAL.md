@@ -315,7 +315,7 @@ python -m webcare check --snapshot staging.json --target <target name> --skip se
 | Area | What it covers |
 |---|---|
 | `secrets` | credentials left in the source tree |
-| `functions` | who may call `SECURITY DEFINER` functions, from files and the catalog; guards that trust `current_user`; functions that take a user id without asking who is calling; default privileges of new functions |
+| `functions` | who may call `SECURITY DEFINER` functions, from files and the catalog; guards that trust `current_user`; functions that take a user id without asking who is calling; default privileges of new functions; functions that take a tenant id and never test it |
 | `tables` | RLS policies (pgrls), table write privileges, default privileges of new tables, policies open to every signed-in user, views that run as their owner, schemas left out of the checks, what an anonymous visitor can read (switches `--with-data-api` on) |
 | `edge` | Edge Functions from files: `verify_jwt`, the service role key without a caller check, any-origin CORS, and signs in the code (a secret compared with `===`, secrets in logs, an address fetched as given, SQL joined from text) |
 | `config` | `supabase/config.toml` as a file: internal schemas served by the Data API, a raised row limit, anonymous sign-ins, wildcard redirects |
@@ -345,6 +345,38 @@ health finding (an old backup, a failed job) is reported without failing the bui
 optional `--via-api` check on. Every check left out still has a row, marked `NOT_RUN`
 with the reason, and the report's header names the scope, so a focused report is never
 read as a whole one. A check left out by the focus does not make the exit code 2.
+
+### Is what runs what was reviewed?
+
+A review of SQL files says nothing about a database until the two are compared.
+`python -m webcare match-functions --sql-file <file> [--sql-file <file> ...]` reads the
+`CREATE FUNCTION` statements in the files, in the order given, and prints one read-only
+`SELECT`. Run it where you already have access (the SQL editor, psql, a read-only
+connector). For each function it answers `found` and `same_body`, together with
+`SECURITY DEFINER`, the function's settings and whether `anon` and `authenticated` may
+execute it. The comparison happens inside the database, hash against hash; no function
+body is returned. The command itself contacts nothing.
+
+Use it before a change (does the database still hold what the fix expects to replace?),
+after it (did the reviewed file go in, and nothing else?), and whenever a handover note
+says something was or was not deployed. A function written with a SQL-standard body
+(`BEGIN ATOMIC`) is stored in another form and is listed as skipped.
+
+Two more things the live checks report since 1.48:
+
+- `secdef_takes_tenant_id` (low): a `SECURITY DEFINER` function an API role may call that
+  takes an argument named like a tenant id (`facility_id`, `org_id`, `tenant_id`,
+  `hospital_id` and the like) and has no statement that tests it. Asking who is calling is
+  not enough in an application shared by several organisations: the function must check
+  that the caller belongs to the id it was given. This is a broad sign. On one real
+  project it listed 26 of 75 such functions, among them every one already known to be
+  open and neither of the two that had just been fixed; the rest were for a person to
+  read. A function that hands the id to a helper is not listed, whether or not the helper
+  checks it.
+- `postgres_minor_behind` (medium, in `db_health`): the database is on an older minor
+  release than the newest the toolkit knows of. Minor releases carry the security fixes.
+  The toolkit's list has a date; about three months after it, the report says it is unable
+  to assess instead of calling the database current.
 
 ### What changed since last time
 

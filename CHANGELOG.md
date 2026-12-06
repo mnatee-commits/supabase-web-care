@@ -3,6 +3,31 @@
 Versions before 1.10 were developed inside another repository; this file
 summarises them.
 
+## 1.48.0
+Three things a week of real reviews showed the toolkit could not do.
+- New command `webcare match-functions --sql-file <file>`: reads `CREATE FUNCTION`
+  statements from SQL files and prints one read-only `SELECT` that tells, for each function,
+  whether the database holds the same body, plus `SECURITY DEFINER`, settings and who may
+  execute it. Hashes are compared inside the database; no body is returned, and the command
+  contacts nothing. Tried on a real fix file: it gave the same hashes that had been worked
+  out by hand the day before. Functions with a SQL-standard body are listed as skipped.
+- New catalog check `secdef_takes_tenant_id` (low): a `SECURITY DEFINER` function an API role
+  may call that takes an argument named like a tenant id and has no statement that tests
+  it. A test for NULL does not count; an id handed to another function does, since that may
+  be the guard. Found because a function that only asked "is anyone signed in?" let members
+  of one organisation read another's staff list, and `secdef_takes_user_id` does not look at
+  tenant ids. Tried read-only on a real project: 26 of 75 candidates listed, among them all
+  five already known to be open and neither of two fixed the day before. The first draft
+  listed 52; the helper and NULL rules halved that. It is still a list to read, not a verdict.
+- `db_health` reports `postgres_minor_behind` (medium) when the server is on an older minor
+  release than the newest the toolkit knows of (list of 2026-11-12: 18.7, 17.12, 16.16,
+  15.20, 14.25). About three months after the date of the list, the report says it is unable
+  to assess instead of passing. Found because one of two databases that were meant to be
+  alike was a security release behind and the toolkit had said nothing.
+- The skill and chat instructions name the new command under "check that what runs is what
+  was reviewed".
+- Tests: 6 new, 355 pass with a database.
+
 ## 1.47.0
 The skill had fallen behind the toolkit: its text described the checks as they stood around
 1.40. No check changes in this release.

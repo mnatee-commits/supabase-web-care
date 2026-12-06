@@ -669,6 +669,83 @@ where n.nspname = any(%(schemas)s)
         ) || ')\s*\(')
 order by 1;
 
+-- check: secdef_takes_tenant_id
+-- severity: low
+-- title: SECURITY DEFINER function takes a tenant id from its caller
+-- why: In an application shared by several organisations, a function that skips RLS and
+--      acts on the organisation id it is handed lets a signed-in member of one
+--      organisation read or change another's data. Asking who is calling is not enough:
+--      the function must also check that the caller belongs to the id it was given.
+--      Reported when an API role may call the function, it has an argument named like a
+--      tenant id (facility, hospital, clinic, org, tenant, team, workspace, company, site,
+--      branch, school, store, shop), and no statement in its body tests that argument:
+--      no IF on it (a test for NULL aside), no PERFORM with it, no IS DISTINCT FROM, no
+--      comparison with the result of a function or subquery, and it is not handed to
+--      another function that could be the guard.
+--      A sign, not proof, and a broad one: a function that checks in another way, or that
+--      is meant for central staff only, is listed too, and a function that hands the id
+--      to a helper which does not check it is missed. Read each function. Only names
+--      and a yes/no about the body leave the database, never the body itself.
+select
+  quote_ident(n.nspname) || '.' || quote_ident(p.proname)
+    || '(' || pg_catalog.pg_get_function_identity_arguments(p.oid) || ')' as location,
+  concat_ws(' and ',
+    case when pg_catalog.has_function_privilege('anon', p.oid, 'EXECUTE')
+              and pg_catalog.has_schema_privilege('anon', n.oid, 'USAGE') then 'anon' end,
+    case when pg_catalog.has_function_privilege('authenticated', p.oid, 'EXECUTE')
+              and pg_catalog.has_schema_privilege('authenticated', n.oid, 'USAGE') then 'authenticated' end)
+    || ' may call this SECURITY DEFINER function and choose its ' || ids.names
+    || '; no statement in it tests that id (no IF, no PERFORM, no IS DISTINCT FROM, no comparison '
+    || 'with a function''s result, not handed to a helper), so a member of one tenant may be able to pass another''s. '
+    || 'Read the function: it should refuse an id the caller does not belong to' as detail
+from pg_catalog.pg_proc p
+join pg_catalog.pg_namespace n on n.oid = p.pronamespace
+join pg_catalog.pg_language l on l.oid = p.prolang
+cross join lateral (
+  select string_agg(a.name, ', ' order by a.i) as names, array_agg(a.name order by a.i) as list
+  from unnest(p.proargnames) with ordinality as a(name, i)
+  join unnest(coalesce(p.proallargtypes, p.proargtypes::oid[])) with ordinality as t(typ, i) using (i)
+  where coalesce(p.proargmodes[a.i], 'i') in ('i', 'b')
+    and t.typ in ('uuid'::regtype, 'text'::regtype, 'character varying'::regtype,
+                  'bigint'::regtype, 'integer'::regtype, 'smallint'::regtype)
+    and a.name ~* '^(p|in|arg|v|target|the)?_*(target_)?(facility|hospital|clinic|org|organization|organisation|tenant|team|workspace|company|site|branch|school|store|shop)_?(id|uuid|uid|code)$'
+) ids
+cross join lateral (
+  -- comments are dropped first, so a check that was commented out does not count
+  select regexp_replace(
+        p.prosrc,
+        '(''(?:[^'']|'''')*'')|--[^\n]*|/\*(?:[^*]|\*+[^*/])*\*+/', '\1', 'g') as text
+) body
+where n.nspname = any(%(schemas)s)
+  and p.prosecdef
+  and p.prokind = 'f'
+  and l.lanname in ('sql', 'plpgsql')
+  and ids.names is not null
+  and pg_catalog.to_regrole('anon') is not null
+  and pg_catalog.to_regrole('authenticated') is not null
+  and ((pg_catalog.has_function_privilege('anon', p.oid, 'EXECUTE')
+        and pg_catalog.has_schema_privilege('anon', n.oid, 'USAGE'))
+    or (pg_catalog.has_function_privilege('authenticated', p.oid, 'EXECUTE')
+        and pg_catalog.has_schema_privilege('authenticated', n.oid, 'USAGE')))
+  -- at least one tenant argument that no statement tests. A test for NULL is taken out
+  -- first: "if p_org_id is null then raise" says nothing about whose id it is.
+  and exists (
+        select 1 from unnest(ids.list) as a(name)
+        where not pg_catalog.texticregexeq(
+                regexp_replace(body.text, '\m' || a.name || '\M\s+is\s+(not\s+)?null', ' ', 'gi'),
+                '\mif\M[^;]*\m' || a.name || '\M[^;]*\mthen\M'
+             || '|\mperform\M[^;]*\m' || a.name || '\M'
+             || '|\m' || a.name || '\M\s+is\s+(not\s+)?distinct\s+from\M'
+             || '|\mis\s+(not\s+)?distinct\s+from\s+' || a.name || '\M'
+             || '|\m' || a.name || '\M\s*(=|<>|!=)\s*\(?\s*(select\s+)?[a-z_][a-z0-9_.]*\s*\('
+             || '|\)\s*(=|<>|!=)\s*' || a.name || '\M'
+             -- handed to another function, which may be the guard (a scope helper); the
+             -- built-ins that only pass a value along do not count
+             || '|\m(?!coalesce\M|nullif\M|values\M|greatest\M|least\M|format\M|concat\M|concat_ws\M'
+             || '|jsonb_build_object\M|json_build_object\M|to_jsonb\M|row\M|array\M|in\M|any\M|into\M'
+             || '|md5\M|hashtextextended\M)[a-z_][a-z0-9_.]*\s*\(\s*([^()]*,\s*)?' || a.name || '\M\s*[,)]'))
+order by 1;
+
 -- check: policy_any_signed_in
 -- severity: medium
 -- title: Policy lets every signed-in user in

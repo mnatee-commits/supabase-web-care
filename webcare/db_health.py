@@ -49,6 +49,13 @@ TOP_TABLES = 5
 END_OF_LIFE = {12: date(2024, 11, 21), 13: date(2025, 11, 13), 14: date(2026, 11, 12), 15: date(2027, 11, 11),
                16: date(2028, 11, 9), 17: date(2029, 11, 8), 18: date(2030, 11, 14)}
 END_OF_LIFE_WARNING_DAYS = 180
+# Newest minor release per major version that this toolkit knows of, and the day it came out
+# (postgresql.org/support/security). Minor releases carry the security fixes; they come out
+# about every three months, so past MINOR_LIST_GOOD_FOR_DAYS the list is taken to be out of
+# date and the toolkit says it cannot tell, never that the database is current.
+LATEST_MINOR = {14: 25, 15: 20, 16: 16, 17: 12, 18: 7}
+LATEST_MINOR_AS_OF = date(2026, 11, 12)
+MINOR_LIST_GOOD_FOR_DAYS = 100
 # Read through query_to_xml because the view's schema differs between installations
 # (`extensions` on Supabase, `public` elsewhere) and a name that does not exist would fail
 # the whole statement. Counts and timings only: the `query` column is never selected.
@@ -338,6 +345,20 @@ def judge(result: CheckResult, report: dict, t: Thresholds = DEFAULT, today: Opt
                 f"({days} days from now). Plan the upgrade to a newer major version.")
     elif major:
         result.notes.append(f"Postgres {major}: its end of support is not known to this version of the toolkit")
+    minor = version % 10000
+    if major in LATEST_MINOR:
+        newest = LATEST_MINOR[major]
+        if minor < newest:
+            add("postgres_minor_behind", "medium", "database",
+                f"Postgres {major}.{minor} is {newest - minor} minor release(s) behind {major}.{newest} "
+                f"({LATEST_MINOR_AS_OF.isoformat()}). Minor releases carry security fixes and need no "
+                "change to the application; read the release notes, then upgrade (on a hosted platform "
+                "this is a setting, with a short restart).")
+        elif (today - LATEST_MINOR_AS_OF).days > MINOR_LIST_GOOD_FOR_DAYS:
+            result.notes.append(
+                f"Postgres {major}.{minor}: unable to assess whether this is the newest minor release. "
+                f"The toolkit's list is from {LATEST_MINOR_AS_OF.isoformat()} and a newer release has "
+                "probably come out since; compare with postgresql.org/support/security")
     updates = _rows(report, "extension_updates")
     if updates:
         names = ", ".join(f"{row.get('name')} {row.get('installed_version')} -> {row.get('default_version')}"

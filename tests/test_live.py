@@ -31,6 +31,7 @@ def test_extra_checks_file_holds_only_selects():
         "schema_usable_but_unchecked",
         "matview_readable_by_api_roles",
         "secdef_takes_user_id",
+        "secdef_takes_tenant_id",
         "policy_any_signed_in",
         "policy_always_true",
         "policy_read_always_true",
@@ -243,6 +244,14 @@ def test_guard_that_trusts_current_user_and_default_privileges_are_found(pg):
     assert [f.location for f in takes] == [
         "public.notes_by_member(member_id bigint)", "public.notes_of(p_user_id uuid)",
         "public.notes_unguarded(p_user_id uuid)"]
+    tenant = grouped["secdef_takes_tenant_id"]
+    # asks who is calling but never tests the id; falls back to the caller's own, untested;
+    # only a NULL test; check commented out. Those that refuse the id, compare it, or hand it
+    # to a helper are left alone.
+    assert [f.location for f in tenant] == [
+        "public.clinic_emails(p_clinic_id uuid)", "public.clinic_emails_nullcheck(p_clinic_id uuid)",
+        "public.clinic_emails_unguarded(tenant_id uuid)", "public.clinic_notice(p_clinic_id uuid, p_text text)"]
+    assert all(f.severity == "low" for f in tenant) and "p_clinic_id" in tenant[0].message
     takes = takes[1:]
     assert "p_user_id" in takes[0].message and "authenticated may call" in takes[0].message and "anon and" not in takes[0].message
     signed_in = {f.location: f.message for f in grouped["policy_any_signed_in"]}
@@ -293,6 +302,7 @@ def test_comments_and_strings_naming_current_user_do_not_count(pg):
     grouped = _by_rule(result)
     assert "secdef_trusts_current_user" not in grouped
     assert "secdef_takes_user_id" not in grouped and "policy_any_signed_in" not in grouped
+    assert "secdef_takes_tenant_id" not in grouped
     assert "policy_always_true" not in grouped and "policy_read_always_true" not in grouped
     assert "default_function_privileges" not in grouped
     assert "default_table_privileges" not in grouped
