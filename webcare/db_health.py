@@ -47,15 +47,16 @@ TOP_STATEMENTS = 5
 TOP_TABLES = 5
 # Last day of community support per major version (postgresql.org/support/versioning).
 END_OF_LIFE = {12: date(2024, 11, 21), 13: date(2025, 11, 13), 14: date(2026, 11, 12), 15: date(2027, 11, 11),
-               16: date(2028, 11, 9), 17: date(2029, 11, 8), 18: date(2030, 11, 14)}
+               16: date(2028, 11, 9), 17: date(2029, 11, 8), 18: date(2030, 11, 14), 19: date(2031, 11, 19)}
 END_OF_LIFE_WARNING_DAYS = 180
-# Newest minor release per major version that this toolkit knows of, and the day it came out
-# (postgresql.org/support/security). Minor releases carry the security fixes; they come out
-# about every three months, so past MINOR_LIST_GOOD_FOR_DAYS the list is taken to be out of
-# date and the toolkit says it cannot tell, never that the database is current.
-LATEST_MINOR = {14: 25, 15: 20, 16: 16, 17: 12, 18: 7}
+# Newest minor release per major version that this toolkit knows of, and the day the list was
+# last true (postgresql.org/support/security). Minor releases carry the security fixes. The
+# project publishes the day of the next one (postgresql.org/developer/roadmap); once that day
+# has passed the list is taken to be out of date and the toolkit says it cannot tell, never
+# that the database is current. A release can also come early, between the planned days.
+LATEST_MINOR = {14: 25, 15: 20, 16: 16, 17: 12, 18: 7, 19: 0}
 LATEST_MINOR_AS_OF = date(2026, 11, 12)
-MINOR_LIST_GOOD_FOR_DAYS = 100
+NEXT_MINOR_DUE = date(2027, 2, 11)
 # Read through query_to_xml because the view's schema differs between installations
 # (`extensions` on Supabase, `public` elsewhere) and a name that does not exist would fail
 # the whole statement. Counts and timings only: the `query` column is never selected.
@@ -354,11 +355,11 @@ def judge(result: CheckResult, report: dict, t: Thresholds = DEFAULT, today: Opt
                 f"({LATEST_MINOR_AS_OF.isoformat()}). Minor releases carry security fixes and need no "
                 "change to the application; read the release notes, then upgrade (on a hosted platform "
                 "this is a setting, with a short restart).")
-        elif (today - LATEST_MINOR_AS_OF).days > MINOR_LIST_GOOD_FOR_DAYS:
+        elif today >= NEXT_MINOR_DUE:
             result.notes.append(
                 f"Postgres {major}.{minor}: unable to assess whether this is the newest minor release. "
-                f"The toolkit's list is from {LATEST_MINOR_AS_OF.isoformat()} and a newer release has "
-                "probably come out since; compare with postgresql.org/support/security")
+                f"The toolkit's list is from {LATEST_MINOR_AS_OF.isoformat()} and the next release was "
+                f"due on {NEXT_MINOR_DUE.isoformat()}; compare with postgresql.org/support/security")
     updates = _rows(report, "extension_updates")
     if updates:
         names = ", ".join(f"{row.get('name')} {row.get('installed_version')} -> {row.get('default_version')}"

@@ -3,6 +3,35 @@
 Versions before 1.10 were developed inside another repository; this file
 summarises them.
 
+## 1.49.0
+Brought up to the providers' notices of 22 December 2026.
+- Two new catalog checks about Auth hook functions. `auth_hook_callable_by_api_role`
+  (medium): `anon` or `authenticated` may call a hook through the API, where Supabase's
+  guide says only `supabase_auth_admin` should. `auth_hook_sets_role_claim` (low): a hook
+  writes the token's `role` claim. Prompted by Supabase Storage advisory
+  GHSA-fgvp-cqg6-q8h2 (a token with role `none`, which a custom access token hook could
+  issue, skipped row level security; fixed in Storage 1.89.9 and on the hosted platform).
+  A function counts as a hook when `supabase_auth_admin` holds a grant by name or it has
+  the documented shape; the database does not record what Auth is configured to call.
+  Tried read-only on a real project with one hook set up as the guide says: the hook was
+  seen and neither check reported it.
+- `db_health` knows Postgres 19 (19.0 of 2026-11-19, supported to 2031-11-19). The list of
+  newest minor releases is unchanged (18.7, 17.12, 16.16, 15.20, 14.25): none has come out
+  since 2026-11-12.
+- The list of minor releases is now taken to be out of date from the day PostgreSQL's
+  roadmap gives for the next release (2027-02-11), not after a fixed 100 days. The old rule
+  would have called a database current for nine days after that release. PostgreSQL now
+  plans a minor release at least every two months.
+- The skill and chat instructions gained a dated list of provider changes to check a
+  project against: the two-second limit on Postgres hooks (enforced on all of them from
+  2027-03-01), signed Storage URLs that need an expiry, the PgBouncer 1.26.2 security
+  release, `pull_request_target` blocked by default on public repositories.
+- The manual, the Thai readme and the checklist say how many statements
+  `sql/extra-checks.sql` holds (25); two of them still said seven and twenty.
+- Actions: `actions/checkout` 7.0.1 and `actions/setup-python` 7.1.0, pinned by commit, in
+  the two workflows and in `action.yml` (which was still on setup-python 5.6.0).
+- Tests: the existing ones were extended; 355 pass with a database.
+
 ## 1.48.0
 Three things a week of real reviews showed the toolkit could not do.
 - New command `webcare match-functions --sql-file <file>`: reads `CREATE FUNCTION`

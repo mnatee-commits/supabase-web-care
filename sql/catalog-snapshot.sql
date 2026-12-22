@@ -701,6 +701,70 @@ select jsonb_build_object(
         limit 500
       ) q
     ), '[]'::jsonb),
+    'auth_hook_callable_by_api_role', coalesce((
+      select jsonb_agg(to_jsonb(q)) from (
+        select
+          quote_ident(n.nspname) || '.' || quote_ident(p.proname)
+            || '(' || pg_catalog.pg_get_function_identity_arguments(p.oid) || ')' as location,
+          concat_ws(' and ',
+            case when pg_catalog.has_function_privilege('anon', p.oid, 'EXECUTE')
+                      and pg_catalog.has_schema_privilege('anon', n.oid, 'USAGE') then 'anon' end,
+            case when pg_catalog.has_function_privilege('authenticated', p.oid, 'EXECUTE')
+                      and pg_catalog.has_schema_privilege('authenticated', n.oid, 'USAGE') then 'authenticated' end)
+            || ' may call this Auth hook function directly, with an event of their own making. '
+            || 'Revoke EXECUTE from public, anon and authenticated; supabase_auth_admin keeps its own grant' as detail
+        from pg_catalog.pg_proc p
+        join pg_catalog.pg_namespace n on n.oid = p.pronamespace
+        where n.nspname = any(array['public']::text[])
+          and p.prokind = 'f'
+          and pg_catalog.to_regrole('supabase_auth_admin') is not null
+          and pg_catalog.to_regrole('anon') is not null
+          and pg_catalog.to_regrole('authenticated') is not null
+          and (exists (select 1 from pg_catalog.aclexplode(p.proacl) a
+                       where a.grantee = pg_catalog.to_regrole('supabase_auth_admin')::oid
+                         and a.privilege_type = 'EXECUTE')
+            or (p.pronargs = 1 and p.proargtypes[0] = 'jsonb'::regtype and p.prorettype = 'jsonb'::regtype
+                and p.proargnames[1] = 'event'))
+          and ((pg_catalog.has_function_privilege('anon', p.oid, 'EXECUTE')
+                and pg_catalog.has_schema_privilege('anon', n.oid, 'USAGE'))
+            or (pg_catalog.has_function_privilege('authenticated', p.oid, 'EXECUTE')
+                and pg_catalog.has_schema_privilege('authenticated', n.oid, 'USAGE')))
+        order by 1
+        limit 500
+      ) q
+    ), '[]'::jsonb),
+    'auth_hook_sets_role_claim', coalesce((
+      select jsonb_agg(to_jsonb(q)) from (
+        select
+          quote_ident(n.nspname) || '.' || quote_ident(p.proname)
+            || '(' || pg_catalog.pg_get_function_identity_arguments(p.oid) || ')' as location,
+          'this Auth hook function writes the role claim of the token, which is the database role '
+            || 'every API request then runs as. Read it: the value must be one of the platform''s own '
+            || 'roles and must not come from data a user can change; application roles belong in a '
+            || 'claim of their own (for example user_role)' as detail
+        from pg_catalog.pg_proc p
+        join pg_catalog.pg_namespace n on n.oid = p.pronamespace
+        join pg_catalog.pg_language l on l.oid = p.prolang
+        cross join lateral (
+          select regexp_replace(
+                p.prosrc,
+                '(''(?:[^'']|'''')*'')|--[^\n]*|/\*(?:[^*]|\*+[^*/])*\*+/', '\1', 'g') as text
+        ) body
+        where n.nspname = any(array['public']::text[])
+          and p.prokind = 'f'
+          and l.lanname in ('sql', 'plpgsql')
+          and pg_catalog.to_regrole('supabase_auth_admin') is not null
+          and (exists (select 1 from pg_catalog.aclexplode(p.proacl) a
+                       where a.grantee = pg_catalog.to_regrole('supabase_auth_admin')::oid
+                         and a.privilege_type = 'EXECUTE')
+            or (p.pronargs = 1 and p.proargtypes[0] = 'jsonb'::regtype and p.prorettype = 'jsonb'::regtype
+                and p.proargnames[1] = 'event'))
+          and pg_catalog.texticregexeq(body.text,
+                '''\{\s*(claims\s*,\s*)?role\s*\}''|''role''\s*,|"role"\s*:')
+        order by 1
+        limit 500
+      ) q
+    ), '[]'::jsonb),
     'policy_any_signed_in', coalesce((
       select jsonb_agg(to_jsonb(q)) from (
         select

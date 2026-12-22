@@ -2,7 +2,7 @@
 name: supabase-web-care
 description: Review and troubleshoot Supabase or PostgreSQL-backed websites when asked to inspect database access, RLS, Auth, leaked keys, slow queries, migrations, or staging health. Supports offline review, a bundled read-only check toolkit, and scoped, read-only live diagnosis.
 metadata:
-  version: "1.48.0"
+  version: "1.49.0"
 ---
 
 # Supabase Web Care
@@ -90,6 +90,18 @@ Four things learned on real projects. None of them is something the toolkit can 
 - **Check that what runs is what was reviewed.** A review of files says nothing about a deployment until the two are compared. Compare function bodies by hash against the catalog: `python -m webcare match-functions --sql-file <file>` prints one read-only SELECT that does it, to run where you already have access, before a change and after it. Compare Edge Function files against the deployed source, and the migration history against the files. Changes applied outside the migration history are common; when a handover note says nothing was deployed, verify it the same way before repeating it.
 - **Two databases that run the same code can differ underneath.** A fix that passed on staging may call a helper function, a column or an extension that the other database does not have. Before a change moves from one to the other, read the second database's catalog for everything the change relies on, and test on a copy built from that database's own structure.
 - **Test that the allowed case still works.** A fix that closes access can close it for everyone. A set of tests that only checks refusals will pass. For each role the change touches, include one test where the rightful user does the ordinary thing (creates the row, reads their own record, receives the notification), and with RLS remember that `INSERT ... RETURNING` must also pass the SELECT policy, on a row that is not in the table yet.
+
+## Provider changes to check a project against
+
+A list with a date: 22 December 2026. Before repeating any line as current, look at the provider's own page, and look for newer notices: the PostgreSQL security page and roadmap, the Supabase changelog and its repositories' security advisories, the Cloudflare changelog, the GitHub changelog.
+
+- **PostgreSQL.** Newest minor releases: 18.7, 17.12, 16.16, 15.20 (12 November 2026, more than twenty CVEs, several rated 8.8). 19.0 came out on 19 November 2026; 14 is out of support. The next minor release is due on 11 February 2027, and from 2027 one is planned at least every two months. The toolkit's `db_health` reports a database that is behind, and says it is unable to assess once that date has passed.
+- **Supabase Auth hooks.** A Postgres function used as a hook is cancelled after two seconds and the sign-in or sign-up fails. From 1 March 2027 this is enforced on every hook, including Before User Created and Send SMS. A hook should be callable by `supabase_auth_admin` only, and should not write the token's `role` claim from data a user can change (Storage advisory GHSA-fgvp-cqg6-q8h2: a token with role `none` skipped RLS; fixed on the hosted platform and in Storage 1.89.9). The toolkit reports the grants and the `role` claim; it cannot time a hook, so ask for the Auth logs.
+- **Supabase Storage signed URLs.** From Storage 1.104.1 a signed URL token needs a numeric `exp`. URLs made by Storage itself already have one; code that signs its own tokens with the JWT secret must add it.
+- **Connection poolers.** PgBouncer 1.26.2 (15 December 2026) fixes a way to log in as another SCRAM user (CVE-2026-107350) and two ways to hang the pooler. The hosted platform patches its own; a project that runs PgBouncer itself must upgrade.
+- **Self-hosted Supabase.** Storage, Auth, Realtime and Studio have had security releases in the last two months (among them a Studio Table Editor link that runs SQL, CVE-2026-144665). Compare the running images with the newest self-hosted release. None of this needs action on the hosted platform.
+- **Cloudflare Workers.** Versions older than 30 days are deleted, except the 100 newest and the one deployed. A rollback point older than that must be kept as a file.
+- **GitHub Actions.** Since 2 December 2026 `pull_request_target` is blocked by default on public repositories unless a policy allows the workflow. Workflow logs are scanned for secrets.
 
 ## Report
 

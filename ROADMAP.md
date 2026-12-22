@@ -56,6 +56,7 @@ it has run against a real Supabase project, not only against the test suite.
 | 1.46.0 | Tests on Python 3.11 to 3.13 and Postgres 16 and 17; pinned Actions; Dependabot for Actions | GitHub Actions, six combinations |
 | 1.47.0 | Skill text brought up to the toolkit; lessons from real reviews | Text only; the lessons come from reviews of two real projects |
 | 1.48.0 | `match-functions`; functions that take a tenant id and never test it; minor release behind | The tenant rule and the generated statement ran read-only on a real project (Postgres 17); the version rule matched what two real databases report |
+| 1.49.0 | Auth hook functions callable through the API or writing the `role` claim; Postgres 19; the minor-release list goes stale on the day the next release is due | The two hook statements ran read-only on a real project that has one hook, set up as the guide says: seen, and nothing reported. Tested on Postgres 16 and 17 with stand-ins |
 
 ## In progress
 

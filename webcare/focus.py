@@ -26,7 +26,8 @@ AREAS: dict[str, Area] = {
         frozenset({"functions_static", "functions_live", "extra_live"}),
         frozenset({"secdef_trusts_current_user", "default_function_privileges",
                    "default_function_privileges_platform", "secdef_takes_user_id",
-                   "secdef_takes_tenant_id"}),
+                   "secdef_takes_tenant_id", "auth_hook_callable_by_api_role",
+                   "auth_hook_sets_role_claim"}),
     ),
     "tables": Area(
         frozenset({"rls_static", "rls_live", "table_writes", "extra_live", "anon_probe", "data_api"}),

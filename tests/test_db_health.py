@@ -89,9 +89,15 @@ def test_a_minor_release_behind_is_reported_and_an_old_list_says_it_cannot_tell(
     assert "17.11 is 1 minor release(s) behind 17.12" in behind.findings[0].message
     # Still behind however old the list is: a newer release only makes it more so.
     assert found(at(170011, date(2028, 1, 1))) == {("postgres_minor_behind", "medium", "database")}
-    # On the newest release the toolkit knows, once the list is old: no finding, and no "current" either.
-    stale = at(170012, date(2027, 4, 1))
-    assert stale.findings == [] and any("unable to assess" in note and "2026-11-12" in note for note in stale.notes)
+    # On the newest release the toolkit knows: nothing to say until the day the next one is due,
+    # and from that day no finding and no "current" either.
+    assert not any("unable to assess" in note for note in at(170012, date(2027, 2, 10)).notes)
+    stale = at(170012, date(2027, 2, 11))
+    assert stale.findings == [] and any(
+        "unable to assess" in note and "2026-11-12" in note and "2027-02-11" in note for note in stale.notes)
+    # The newest major version is known too.
+    newest = at(190000, date(2026, 12, 22))
+    assert newest.findings == [] and not any("end of support is not known" in note for note in newest.notes)
     # A major version the toolkit has no list for is left to the end-of-support note.
     unknown = at(200001, date(2026, 11, 23))
     assert unknown.findings == [] and not any("unable to assess" in note for note in unknown.notes)

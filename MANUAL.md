@@ -37,7 +37,7 @@ English in both.
 | `CHAT-INSTRUCTIONS.md` | The same text, for chat platforms without a skill system |
 | `webcare/` | The Python toolkit: credential scan, pgrls runner, function privileges, catalog checks, anonymous access, Storage buckets, sign-in settings, scheduled jobs (pg_cron), backups, log summary, report |
 | `sql/auditor-role.sql` | Creates the `webcare_auditor` role, which can read the system catalog only |
-| `sql/extra-checks.sql` | Seven SELECT statements covering what pgrls does not |
+| `sql/extra-checks.sql` | Twenty-five SELECT statements covering what pgrls does not |
 | `sql/catalog-snapshot.sql` | One SELECT that takes a snapshot of the database structure, for machines that cannot reach the database |
 | `docs/OFFLINE_VM.md` | Step-by-step run on a machine cut off from the internet, and the list of what has not been verified |
 | `docs/CI.md` | Checking migrations on every pull request |
@@ -375,8 +375,28 @@ Two more things the live checks report since 1.48:
   checks it.
 - `postgres_minor_behind` (medium, in `db_health`): the database is on an older minor
   release than the newest the toolkit knows of. Minor releases carry the security fixes.
-  The toolkit's list has a date; about three months after it, the report says it is unable
-  to assess instead of calling the database current.
+  The toolkit's list has a date and the day the next release is due (PostgreSQL publishes
+  it, and from 2027 plans one at least every two months); from that day the report says it
+  is unable to assess instead of calling the database current.
+
+And two since 1.49, about Auth hooks (the Postgres functions Supabase Auth calls to add
+claims to a token, to allow or refuse a sign-up, or to send a message):
+
+- `auth_hook_callable_by_api_role` (medium): `anon` or `authenticated` may call the hook
+  through the API. Supabase's hook guide says to grant `EXECUTE` to `supabase_auth_admin`
+  and revoke it from `authenticated`, `anon` and `public`; a function created with the
+  default grants is open until that is done. The database does not record which functions
+  Auth is configured to call, so the check goes by a grant to `supabase_auth_admin` by
+  name, or by the documented shape (`event jsonb` in, `jsonb` out).
+- `auth_hook_sets_role_claim` (low): the hook writes the token's `role` claim, which is the
+  database role every API request then runs as. A sign to read the function, not proof:
+  the value must be one of the platform's own roles and must not come from data a user
+  can change. Application roles belong in a claim of their own, such as `user_role`.
+
+Neither says how long a hook takes. Supabase cancels a Postgres hook that runs longer than
+two seconds, and the sign-in or sign-up that called it fails; from 1 March 2027 that limit
+is enforced on every hook, including Before User Created and Send SMS, which a bug had
+exempted. Keep hooks to a lookup or two, and look for slow ones in the Auth logs.
 
 ### What changed since last time
 

@@ -32,6 +32,8 @@ def test_extra_checks_file_holds_only_selects():
         "matview_readable_by_api_roles",
         "secdef_takes_user_id",
         "secdef_takes_tenant_id",
+        "auth_hook_callable_by_api_role",
+        "auth_hook_sets_role_claim",
         "policy_any_signed_in",
         "policy_always_true",
         "policy_read_always_true",
@@ -252,6 +254,19 @@ def test_guard_that_trusts_current_user_and_default_privileges_are_found(pg):
         "public.clinic_emails(p_clinic_id uuid)", "public.clinic_emails_nullcheck(p_clinic_id uuid)",
         "public.clinic_emails_unguarded(tenant_id uuid)", "public.clinic_notice(p_clinic_id uuid, p_text text)"]
     assert all(f.severity == "low" for f in tenant) and "p_clinic_id" in tenant[0].message
+    # hooks: granted to Auth by name but authenticated never revoked; left on the default grants.
+    # The one only Auth may call is left alone.
+    hooks = grouped["auth_hook_callable_by_api_role"]
+    assert [f.location for f in hooks] == [
+        "public.before_user_created(payload jsonb)", "public.custom_access_token_hook(event jsonb)"]
+    assert all(f.severity == "medium" for f in hooks)
+    assert ". authenticated may call" in hooks[0].message
+    assert ". anon and authenticated may call" in hooks[1].message
+    # writes the role claim, by jsonb_set and by jsonb_build_object; open or closed makes no difference
+    role_claim = grouped["auth_hook_sets_role_claim"]
+    assert [f.location for f in role_claim] == [
+        "public.custom_access_token_hook(event jsonb)", "public.token_hook_closed(event jsonb)"]
+    assert all(f.severity == "low" for f in role_claim)
     takes = takes[1:]
     assert "p_user_id" in takes[0].message and "authenticated may call" in takes[0].message and "anon and" not in takes[0].message
     signed_in = {f.location: f.message for f in grouped["policy_any_signed_in"]}
@@ -303,6 +318,7 @@ def test_comments_and_strings_naming_current_user_do_not_count(pg):
     assert "secdef_trusts_current_user" not in grouped
     assert "secdef_takes_user_id" not in grouped and "policy_any_signed_in" not in grouped
     assert "secdef_takes_tenant_id" not in grouped
+    assert "auth_hook_callable_by_api_role" not in grouped and "auth_hook_sets_role_claim" not in grouped
     assert "policy_always_true" not in grouped and "policy_read_always_true" not in grouped
     assert "default_function_privileges" not in grouped
     assert "default_table_privileges" not in grouped

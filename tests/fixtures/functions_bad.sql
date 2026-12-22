@@ -235,3 +235,25 @@ language sql security definer set search_path = ''
 as $$ select email from public.clinic_staff, private.require_clinic(p_clinic_id) where clinic_id = p_clinic_id $$;
 revoke all on function public.clinic_emails_nullcheck(uuid), public.clinic_emails_scoped(uuid) from public, anon;
 grant execute on function public.clinic_emails_nullcheck(uuid), public.clinic_emails_scoped(uuid) to authenticated;
+
+-- Auth hooks. The first has the documented shape and was left with the default grants, so
+-- the API roles can call it, and it writes the role claim from a table. The second is
+-- granted to supabase_auth_admin by name under another argument name, and authenticated
+-- was never revoked. The third is closed properly but still writes the role claim.
+create function public.custom_access_token_hook(event jsonb) returns jsonb
+language plpgsql stable set search_path = ''
+as $$ declare claims jsonb; begin
+  claims := event->'claims';
+  claims := jsonb_set(claims, '{role}', to_jsonb((select 'authenticated'::text)));
+  return jsonb_set(event, '{claims}', claims);
+end $$;
+create function public.before_user_created(payload jsonb) returns jsonb
+language sql stable set search_path = ''
+as $$ select '{}'::jsonb $$;
+revoke all on function public.before_user_created(jsonb) from public, anon;
+grant execute on function public.before_user_created(jsonb) to supabase_auth_admin, authenticated;
+create function public.token_hook_closed(event jsonb) returns jsonb
+language sql stable set search_path = ''
+as $$ select event || jsonb_build_object('claims', (event->'claims') || jsonb_build_object('role', 'authenticated')) $$;
+revoke all on function public.token_hook_closed(jsonb) from public, anon, authenticated;
+grant execute on function public.token_hook_closed(jsonb) to supabase_auth_admin;

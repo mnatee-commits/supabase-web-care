@@ -746,6 +746,89 @@ where n.nspname = any(%(schemas)s)
              || '|md5\M|hashtextextended\M)[a-z_][a-z0-9_.]*\s*\(\s*([^()]*,\s*)?' || a.name || '\M\s*[,)]'))
 order by 1;
 
+-- check: auth_hook_callable_by_api_role
+-- severity: medium
+-- title: Auth hook function can be called through the API
+-- why: Supabase Auth calls a hook function itself, as supabase_auth_admin: to add claims to
+--      a token, to decide whether a sign-up is allowed, to send a message. Supabase's hook
+--      guide says to grant EXECUTE to supabase_auth_admin and revoke it from authenticated,
+--      anon and public. Left callable, anyone with the project's public key can run the hook
+--      with an event they made up: learn which claims another user's token would carry, or
+--      set off whatever the hook does.
+--      A function counts as a hook when supabase_auth_admin holds an EXECUTE grant by name,
+--      or when it has the documented shape (one jsonb argument named event, returns jsonb).
+--      The database does not say which functions Auth is configured to call, so a function
+--      of that shape that is not a hook is listed too.
+select
+  quote_ident(n.nspname) || '.' || quote_ident(p.proname)
+    || '(' || pg_catalog.pg_get_function_identity_arguments(p.oid) || ')' as location,
+  concat_ws(' and ',
+    case when pg_catalog.has_function_privilege('anon', p.oid, 'EXECUTE')
+              and pg_catalog.has_schema_privilege('anon', n.oid, 'USAGE') then 'anon' end,
+    case when pg_catalog.has_function_privilege('authenticated', p.oid, 'EXECUTE')
+              and pg_catalog.has_schema_privilege('authenticated', n.oid, 'USAGE') then 'authenticated' end)
+    || ' may call this Auth hook function directly, with an event of their own making. '
+    || 'Revoke EXECUTE from public, anon and authenticated; supabase_auth_admin keeps its own grant' as detail
+from pg_catalog.pg_proc p
+join pg_catalog.pg_namespace n on n.oid = p.pronamespace
+where n.nspname = any(%(schemas)s)
+  and p.prokind = 'f'
+  and pg_catalog.to_regrole('supabase_auth_admin') is not null
+  and pg_catalog.to_regrole('anon') is not null
+  and pg_catalog.to_regrole('authenticated') is not null
+  and (exists (select 1 from pg_catalog.aclexplode(p.proacl) a
+               where a.grantee = pg_catalog.to_regrole('supabase_auth_admin')::oid
+                 and a.privilege_type = 'EXECUTE')
+    or (p.pronargs = 1 and p.proargtypes[0] = 'jsonb'::regtype and p.prorettype = 'jsonb'::regtype
+        and p.proargnames[1] = 'event'))
+  and ((pg_catalog.has_function_privilege('anon', p.oid, 'EXECUTE')
+        and pg_catalog.has_schema_privilege('anon', n.oid, 'USAGE'))
+    or (pg_catalog.has_function_privilege('authenticated', p.oid, 'EXECUTE')
+        and pg_catalog.has_schema_privilege('authenticated', n.oid, 'USAGE')))
+order by 1;
+
+-- check: auth_hook_sets_role_claim
+-- severity: low
+-- title: Auth hook function writes the token's role claim
+-- why: The role claim of a token is the database role the Data API, Storage and Realtime
+--      switch to for the request. A hook that writes it decides, for every sign-in, which
+--      role that is. A value taken from data a user can change lets the user choose their
+--      role, and a value the platform does not expect has skipped row level security before
+--      (Supabase Storage advisory GHSA-fgvp-cqg6-q8h2, role "none", fixed in 1.89.9).
+--      Keep role to the platform's own values and carry the application's roles in a claim
+--      of their own, such as user_role.
+--      A sign, not proof: a hook that only ever writes authenticated is listed too. Only
+--      names and a yes/no about the body leave the database, never the body itself.
+select
+  quote_ident(n.nspname) || '.' || quote_ident(p.proname)
+    || '(' || pg_catalog.pg_get_function_identity_arguments(p.oid) || ')' as location,
+  'this Auth hook function writes the role claim of the token, which is the database role '
+    || 'every API request then runs as. Read it: the value must be one of the platform''s own '
+    || 'roles and must not come from data a user can change; application roles belong in a '
+    || 'claim of their own (for example user_role)' as detail
+from pg_catalog.pg_proc p
+join pg_catalog.pg_namespace n on n.oid = p.pronamespace
+join pg_catalog.pg_language l on l.oid = p.prolang
+cross join lateral (
+  -- comments are dropped first; string literals stay, the claim's name is in one
+  select regexp_replace(
+        p.prosrc,
+        '(''(?:[^'']|'''')*'')|--[^\n]*|/\*(?:[^*]|\*+[^*/])*\*+/', '\1', 'g') as text
+) body
+where n.nspname = any(%(schemas)s)
+  and p.prokind = 'f'
+  and l.lanname in ('sql', 'plpgsql')
+  and pg_catalog.to_regrole('supabase_auth_admin') is not null
+  and (exists (select 1 from pg_catalog.aclexplode(p.proacl) a
+               where a.grantee = pg_catalog.to_regrole('supabase_auth_admin')::oid
+                 and a.privilege_type = 'EXECUTE')
+    or (p.pronargs = 1 and p.proargtypes[0] = 'jsonb'::regtype and p.prorettype = 'jsonb'::regtype
+        and p.proargnames[1] = 'event'))
+  -- jsonb_set(..., '{role}', ...), '{claims,role}', jsonb_build_object('role', ...), '{"role": ...}'
+  and pg_catalog.texticregexeq(body.text,
+        '''\{\s*(claims\s*,\s*)?role\s*\}''|''role''\s*,|"role"\s*:')
+order by 1;
+
 -- check: policy_any_signed_in
 -- severity: medium
 -- title: Policy lets every signed-in user in
